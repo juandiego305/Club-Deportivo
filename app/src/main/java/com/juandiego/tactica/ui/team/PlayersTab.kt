@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.team
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,12 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.PaymentStatus
-import com.juandiego.tactica.data.Player
-import com.juandiego.tactica.data.Team
-import com.juandiego.tactica.data.calcDebt
-import com.juandiego.tactica.data.money
-import com.juandiego.tactica.data.paymentStatus
+import com.juandiego.tactica.domain.model.PaymentStatus
+import com.juandiego.tactica.domain.model.Player
+import com.juandiego.tactica.domain.model.Team
+
+import com.juandiego.tactica.domain.rules.money
+
+import com.juandiego.tactica.domain.rules.debt
+import com.juandiego.tactica.domain.rules.paymentStatus
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 
@@ -46,7 +48,7 @@ fun PlayersTab(
     onDelete: (Long) -> Unit,
     onEdit: (Long) -> Unit,
 ) {
-    val summary = team.players.groupingBy { paymentStatus(it.payments) }.eachCount()
+    val summary = team.players.groupingBy { it.paymentStatus() }.eachCount()
     val overdue = summary[PaymentStatus.VENCIDO] ?: 0
     val upcoming = summary[PaymentStatus.PROXIMO] ?: 0
 
@@ -130,9 +132,9 @@ private fun PlayerCard(
     onDelete: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val status = paymentStatus(player.payments)
+    val status = player.paymentStatus()
     val style = status.style()
-    val debt = calcDebt(player.payments)
+    val debt = player.debt()
     val borderColor = when (status) {
         PaymentStatus.VENCIDO -> Rose200
         PaymentStatus.PROXIMO -> Amber200

@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.team
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,15 +15,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.Team
+import com.juandiego.tactica.domain.model.Match
+import com.juandiego.tactica.domain.rules.REGULAR_END
+import com.juandiego.tactica.domain.rules.isOfficial
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 
-private const val REGULAR_END = "Final reglamentario"
-
+/** Balance e informes. Incluye los partidos que registraron los rivales de Janua. */
 @Composable
-fun StatsTab(team: Team) {
-    val official = team.matches.filter { it.endReason == null || it.endReason == REGULAR_END }
+fun StatsTab(matches: List<Match>) {
+    val official = matches.filter { it.isOfficial() }
     val wins = official.count { it.ours > it.theirs }
     val draws = official.count { it.ours == it.theirs }
     val losses = official.size - wins - draws
@@ -38,7 +39,7 @@ fun StatsTab(team: Team) {
         Column {
             SectionTitle("Informes de partidos")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                team.matches.forEach { match ->
+                matches.forEach { match ->
                     val suspended = match.endReason != null && match.endReason != REGULAR_END
                     val result = when {
                         suspended -> "Suspendido"
@@ -57,6 +58,10 @@ fun StatsTab(team: Team) {
                             Column(Modifier.weight(1f)) {
                                 Txt("vs. ${match.opponent}", size = 14.sp, weight = FontWeight.Black)
                                 Txt(match.date, Modifier.padding(top = 4.dp), size = 12.sp, color = Slate500)
+                                when {
+                                    match.reportedByOpponent -> Txt("Registrado por el rival", Modifier.padding(top = 4.dp), size = 11.sp, weight = FontWeight.Bold, color = Sky800)
+                                    match.opponentKey != null -> Txt("Rival registrado en Janua", Modifier.padding(top = 4.dp), size = 11.sp, weight = FontWeight.Bold, color = Lime800)
+                                }
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Txt("${match.ours} - ${match.theirs}", size = 18.sp, weight = FontWeight.Black)
@@ -69,7 +74,7 @@ fun StatsTab(team: Team) {
                         }
                     }
                 }
-                if (team.matches.isEmpty()) Empty("Cuando termines un partido, su informe aparecerá aquí.")
+                if (matches.isEmpty()) Empty("Cuando termines un partido, su informe aparecerá aquí.")
             }
         }
     }

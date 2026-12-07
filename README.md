@@ -20,7 +20,7 @@ La app guarda los datos en la nube con **Firebase Authentication** (cuentas) y
    → **Correo electrónico/contraseña** → Habilitar → Guardar.
 5. Menú izquierdo → **Compilación → Firestore Database → Crear base de datos**
    → elige una ubicación (p. ej. `southamerica-east1` o `us-central`) → *Modo de producción*.
-6. En Firestore → pestaña **Reglas** → pega el contenido de `firestore.rules` → **Publicar**.
+6. En Firestore → pestaña **Reglas** → pega el contenido de `firestore.rules` → **Publicar**. (Vuelve a publicarlas cada vez que cambie ese archivo.)
 7. En Android Studio: **File → Sync Project with Gradle Files** y luego ▶ Run.
 
 ## 2. Cómo abrirla
@@ -33,48 +33,61 @@ La app guarda los datos en la nube con **Firebase Authentication** (cuentas) y
 
 Crea una cuenta en la app con tu correo y una contraseña de al menos 6 caracteres.
 
-## Pantallas
-
-| Pantalla | Archivo |
-|---|---|
-| Login / crear cuenta | `ui/screens/AuthScreen.kt` |
-| Mis equipos (crear, entrar, salir) | `ui/screens/ClubHubScreen.kt` |
-| Contenedor del equipo + barra inferior | `ui/screens/TeamScreen.kt` |
-| Inicio (próxima actividad, resumen, alertas) y Agenda | `ui/screens/DashboardTab.kt` |
-| Partido en vivo (marcador, cronómetro, acciones, alineación, cambios, estadísticas) | `ui/screens/LiveMatchTab.kt` |
-| Equipo (plantilla y estado de pagos) | `ui/screens/PlayersTab.kt` |
-| Gestión de pagos (matrícula y mensualidades) | `ui/screens/PaymentSheet.kt` |
-| Estadísticas e informes | `ui/screens/StatsTab.kt` |
-| Formularios (equipo con escudo, actividad, jugador) | `ui/screens/Forms.kt` |
-
-## Estructura
+## Arquitectura (Clean Architecture + MVVM)
 
 ```
 app/src/main/java/com/juandiego/tactica/
-├── MainActivity.kt
-├── data/            Modelos, datos de ejemplo y reglas (pagos, fútbol, voleibol)
-│   └── remote/      Firebase: login, lectura/escritura en Firestore y conversión de datos
-└── ui/
-    ├── AppViewModel.kt   Estado de la app + cronómetro
-    ├── TacticaApp.kt     Navegación entre login, equipos y equipo
-    ├── theme/            Colores del diseño (paleta de Figma)
-    ├── components/       Botones, campos, hojas inferiores, tarjetas, etc.
-    └── screens/          Pantallas
+├── domain/                      ← Reglas del negocio. Kotlin puro: sin Android ni Firebase
+│   ├── model/                   Modelos: Team, Player, LiveMatch, Opponent, TeamRef...
+│   ├── rules/                   Reglas puras: pagos, reloj y partido, equipo, recordatorios
+│   ├── repository/              Contratos (interfaces): AuthRepository, TeamRepository...
+│   └── usecase/                 Casos de uso: Login, CreateTeam, ShareTeam, SaveMatchResult...
+├── data/                        ← Implementación de los contratos con Firebase
+│   ├── remote/                  Conversión modelo ⇄ documento de Firestore
+│   └── repository/              FirebaseAuthRepository, FirestoreTeamRepository...
+├── di/                          ← Hilt: une cada contrato con su implementación
+├── notifications/               ← Recordatorios diarios (WorkManager)
+└── ui/                          ← Presentación (Jetpack Compose)
+    ├── navigation/              Navegación: login → mis equipos → equipo
+    ├── session/ auth/           Login y sesión
+    ├── clubs/                   Mis equipos + cuenta (cerrar sesión, eliminar cuenta)
+    ├── team/                    Equipo: inicio, agenda, plantilla, pagos, estadísticas, compartir
+    ├── match/                   Partido en vivo
+    └── components/ theme/       Componentes reutilizables y colores
 ```
+
+**Flujo de dependencias:** `ui → domain ← data`. La interfaz solo habla con ViewModels; cada
+ViewModel usa casos de uso; los casos de uso usan contratos del dominio; Hilt inyecta la
+implementación de Firebase. Cambiar de backend solo exige otra implementación en `data/`.
+
+**Pruebas:** `app/src/test` tiene pruebas JUnit de las reglas de pagos, del reloj y del partido,
+de las reglas del equipo y de la conversión de datos. Ejecútalas con clic derecho en la carpeta
+`test` → *Run 'Tests in ...'*.
+
+## Funciones
+
+- Cuentas con Firebase Authentication: registro, inicio de sesión, recuperar contraseña y **eliminar cuenta** (borra todos sus datos).
+- Equipos de fútbol y voleibol: plantilla, disponibilidad, dorsales únicos, agenda, historial.
+- **Pagos** con historial completo desde el mes de ingreso de cada jugador (matrícula y mensualidades en COP).
+- **Partido en vivo** contra *cualquier equipo* (nombre libre) o contra un **equipo registrado en Janua**; en ese caso el resultado aparece también en el historial del rival.
+- **Reloj** basado en la hora real: en fútbol se elige la duración de cada tiempo y el reloj se detiene solo al cumplirse.
+- **Compartir equipo** con asistentes por correo (pueden editar; solo el dueño elimina o cambia accesos).
+- **Recordatorios diarios** (7:00 a. m.): actividades de hoy y mañana, y jugadores con pagos vencidos.
+- Botón de **datos de ejemplo** (4 equipos con jugadores) solo en la versión *debug*.
 
 ## Notas
 
 - **Datos en la nube:** cada usuario tiene `users/{uid}/teams/{teamId}` en Firestore, con un
   documento por equipo (plantilla, pagos, agenda e historial). Firestore guarda una copia
   local, así que la app funciona sin internet y sincroniza al reconectarse.
-- **Sesión:** Firebase la recuerda; al abrir la app entras directo hasta que toques *Salir*.
+- **Sesión:** Firebase la recuerda; al abrir la app entras directo hasta que cierres sesión en *Mi cuenta*.
 - **Escudos:** se reducen a 256 px y se guardan en Base64 dentro del documento del equipo,
   así no hace falta Firebase Storage (que exige plan de pago).
 - El **partido en vivo** se guarda en `users/{uid}/liveMatches/{teamId}` cada vez que se
-  registra una acción (no cada segundo). Si la app se cierra, al volver a abrirla el partido
-  sigue donde iba y el cronómetro se adelanta el tiempo que pasó. Al terminarlo, el resultado
-  queda en el historial del equipo.
-- Arquitectura: app Android (MVVM) como cliente + Firebase como backend en la nube (BaaS).
+  registra una acción (no cada segundo). El reloj guarda la hora real en que arrancó, así que
+  si la app se cierra sigue exacto, y nunca pasa del tiempo reglamentario.
+- Arquitectura: app Android (Clean Architecture + MVVM + Hilt) como cliente y Firebase como
+  backend en la nube (BaaS).
 - Reglas implementadas: fútbol con 11 titulares y 5 cambios; voleibol con 6 en cancha,
   6 cambios por set, sets a 25 (el 5.º a 15) con diferencia de 2, gana quien llega a 3 sets,
   y reemplazos de líbero aparte.

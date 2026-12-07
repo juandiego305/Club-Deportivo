@@ -4,7 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.juandiego.tactica.data.Sport
+import com.juandiego.tactica.domain.model.Sport
 
 // Paleta tomada del diseño de Figma (colores de Tailwind).
 val Slate950 = Color(0xFF020617)

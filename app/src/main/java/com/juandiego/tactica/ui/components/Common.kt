@@ -45,6 +45,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material.icons.outlined.SportsVolleyball
@@ -74,11 +76,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.juandiego.tactica.R
-import com.juandiego.tactica.data.EventType
-import com.juandiego.tactica.data.PaymentStatus
-import com.juandiego.tactica.data.SPANISH
-import com.juandiego.tactica.data.Sport
-import com.juandiego.tactica.data.TeamEvent
+import com.juandiego.tactica.domain.model.EventType
+import com.juandiego.tactica.domain.model.PaymentStatus
+import com.juandiego.tactica.domain.rules.SPANISH
+import com.juandiego.tactica.domain.model.Sport
+import com.juandiego.tactica.domain.model.TeamEvent
 import com.juandiego.tactica.ui.theme.*
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
@@ -116,6 +118,8 @@ object Ic {
     val image = Icons.Outlined.Image
     val card = Icons.Outlined.CreditCard
     val bell = Icons.Outlined.Notifications
+    val person = Icons.Outlined.Person
+    val share = Icons.Outlined.Share
 }
 
 fun sportIcon(sport: Sport): ImageVector = if (sport == Sport.FUTBOL) Ic.ball else Ic.volley

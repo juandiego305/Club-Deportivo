@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.team
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,26 +27,29 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.AppTab
-import com.juandiego.tactica.data.LiveMatch
-import com.juandiego.tactica.data.MatchStatus
-import com.juandiego.tactica.data.PaymentStatus
-import com.juandiego.tactica.data.Team
-import com.juandiego.tactica.data.formatClock
-import com.juandiego.tactica.data.paymentStatus
-import com.juandiego.tactica.data.todayIso
+import com.juandiego.tactica.domain.model.LiveMatch
+import com.juandiego.tactica.domain.model.MatchStatus
+import com.juandiego.tactica.domain.model.PaymentStatus
+import com.juandiego.tactica.domain.model.Team
+import com.juandiego.tactica.domain.rules.formatClock
+
+import com.juandiego.tactica.domain.rules.todayIso
+import com.juandiego.tactica.domain.model.Match
+import com.juandiego.tactica.domain.rules.displaySeconds
+import com.juandiego.tactica.domain.rules.isOfficial
+import com.juandiego.tactica.domain.rules.paymentStatus
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 
 @Composable
-fun DashboardTab(team: Team, live: LiveMatch?, onGo: (AppTab) -> Unit) {
+fun DashboardTab(team: Team, live: LiveMatch?, now: Long, matches: List<Match>, onGo: (AppTab) -> Unit) {
     val today = todayIso()
     val upcomingEvents = team.events.filter { it.date >= today }.sortedWith(compareBy({ it.date }, { it.time }))
     val next = upcomingEvents.firstOrNull()
     val available = team.players.count { it.available }
-    val official = team.matches.filter { it.endReason == null || it.endReason == "Final reglamentario" }
+    val official = matches.filter { it.isOfficial() }
     val wins = official.count { it.ours > it.theirs }
-    val statuses = team.players.map { paymentStatus(it.payments) }
+    val statuses = team.players.map { it.paymentStatus() }
     val overdue = statuses.count { it == PaymentStatus.VENCIDO }
     val upcoming = statuses.count { it == PaymentStatus.PROXIMO }
 
@@ -66,9 +69,9 @@ fun DashboardTab(team: Team, live: LiveMatch?, onGo: (AppTab) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Txt("PARTIDO EN CURSO", size = 12.sp, weight = FontWeight.Bold, color = Rose100, letterSpacing = 1.sp)
-                    Txt("vs. ${live.opponent}", size = 14.sp, weight = FontWeight.Black, color = White, maxLines = 1)
+                    Txt("vs. ${live.opponent.name}", size = 14.sp, weight = FontWeight.Black, color = White, maxLines = 1)
                 }
-                Txt(formatClock(live.elapsed), size = 18.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
+                Txt(formatClock(live.displaySeconds(now)), size = 18.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
                 Icon(Ic.chevron, null, Modifier.size(18.dp), tint = White)
             }
         }
@@ -181,7 +184,7 @@ fun AgendaTab(
         if (team.events.isEmpty()) Empty("Crea un entrenamiento o partido para comenzar.")
         if (past.isNotEmpty()) {
             Txt("PASADAS", Modifier.padding(top = 12.dp), size = 12.sp, weight = FontWeight.Bold, color = Slate400, letterSpacing = 1.5.sp)
-            past.sortedWith(compareByDescending<com.juandiego.tactica.data.TeamEvent> { it.date }.thenByDescending { it.time })
+            past.sortedWith(compareByDescending<com.juandiego.tactica.domain.model.TeamEvent> { it.date }.thenByDescending { it.time })
                 .forEach { event ->
                     Box(Modifier.alpha(0.6f)) {
                         EventRow(event, onClick = { onEdit(event.id) }, onDelete = { onDelete(event.id) })

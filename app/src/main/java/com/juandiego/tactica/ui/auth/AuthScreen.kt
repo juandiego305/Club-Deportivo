@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.auth
 
 import android.util.Patterns
 import androidx.compose.foundation.background
@@ -29,11 +29,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.juandiego.tactica.ui.components.*
+import com.juandiego.tactica.ui.session.AuthViewModel
 import com.juandiego.tactica.ui.theme.*
 
+/** Pantalla de login conectada a su ViewModel. */
 @Composable
-fun AuthScreen(
+fun AuthScreen(vm: AuthViewModel = hiltViewModel()) {
+    AuthContent(
+        loading = vm.loading,
+        serverError = vm.error,
+        info = vm.info,
+        onResetPassword = vm::resetPassword,
+        onLogin = vm::login,
+        onRegister = vm::register,
+        onClearError = vm::clearMessages,
+    )
+}
+
+@Composable
+private fun AuthContent(
     loading: Boolean,
     serverError: String?,
     info: String?,

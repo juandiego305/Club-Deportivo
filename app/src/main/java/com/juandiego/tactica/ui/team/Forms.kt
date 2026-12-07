@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.team
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -35,15 +35,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.DEFAULT_ENROLLMENT
-import com.juandiego.tactica.data.DEFAULT_MONTHLY
-import com.juandiego.tactica.data.EventType
-import com.juandiego.tactica.data.Player
-import com.juandiego.tactica.data.TeamEvent
-import com.juandiego.tactica.data.TeamInput
-import com.juandiego.tactica.data.money
-import com.juandiego.tactica.data.Sport
-import com.juandiego.tactica.data.Team
+import com.juandiego.tactica.domain.model.DEFAULT_ENROLLMENT
+import com.juandiego.tactica.domain.model.DEFAULT_MONTHLY
+import com.juandiego.tactica.domain.model.EventType
+import com.juandiego.tactica.domain.model.Player
+import com.juandiego.tactica.domain.model.TeamEvent
+import com.juandiego.tactica.domain.model.TeamInput
+import com.juandiego.tactica.domain.rules.money
+import com.juandiego.tactica.domain.model.Sport
+import com.juandiego.tactica.domain.model.Team
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 import kotlinx.coroutines.Dispatchers

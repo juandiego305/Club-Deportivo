@@ -1,4 +1,4 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.match
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -33,29 +36,46 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.FINISH_REASONS
-import com.juandiego.tactica.data.LiveMatch
-import com.juandiego.tactica.data.MatchStatus
-import com.juandiego.tactica.data.Player
-import com.juandiego.tactica.data.SUBSTITUTION_KINDS
-import com.juandiego.tactica.data.Side
-import com.juandiego.tactica.data.Sport
-import com.juandiego.tactica.data.Team
-import com.juandiego.tactica.data.VOLLEY_POINT_KINDS
-import com.juandiego.tactica.data.addEvent
-import com.juandiego.tactica.data.firstName
-import com.juandiego.tactica.data.footballGoal
-import com.juandiego.tactica.data.formatClock
-import com.juandiego.tactica.data.lineupLimit
-import com.juandiego.tactica.data.substitute
-import com.juandiego.tactica.data.toggleLineup
-import com.juandiego.tactica.data.undoLast
-import com.juandiego.tactica.data.volleyballPoint
+import com.juandiego.tactica.domain.rules.FINISH_REASONS
+import com.juandiego.tactica.domain.model.LiveMatch
+import com.juandiego.tactica.domain.model.MatchStatus
+import com.juandiego.tactica.domain.model.Player
+import com.juandiego.tactica.domain.rules.SUBSTITUTION_KINDS
+import com.juandiego.tactica.domain.model.Side
+import com.juandiego.tactica.domain.model.Sport
+import com.juandiego.tactica.domain.model.Team
+import com.juandiego.tactica.domain.rules.VOLLEY_POINT_KINDS
+import com.juandiego.tactica.domain.rules.addEvent
+import com.juandiego.tactica.domain.model.firstName
+import com.juandiego.tactica.domain.rules.footballGoal
+import com.juandiego.tactica.domain.rules.formatClock
+import com.juandiego.tactica.domain.rules.lineupLimit
+import com.juandiego.tactica.domain.rules.substitute
+import com.juandiego.tactica.domain.rules.toggleLineup
+import com.juandiego.tactica.domain.rules.undoLast
+import com.juandiego.tactica.domain.rules.volleyballPoint
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import com.juandiego.tactica.domain.model.DEFAULT_PERIOD_MINUTES
+import com.juandiego.tactica.domain.model.Opponent
+import com.juandiego.tactica.domain.model.PERIOD_MINUTE_OPTIONS
+import com.juandiego.tactica.domain.model.PublicTeam
+import com.juandiego.tactica.domain.rules.displaySeconds
+import com.juandiego.tactica.domain.rules.isRunning
+import com.juandiego.tactica.domain.rules.theirScore
+import com.juandiego.tactica.domain.rules.ourScore
+import com.juandiego.tactica.domain.rules.regulationFinished
+import com.juandiego.tactica.domain.rules.startSecondHalf
+import com.juandiego.tactica.domain.rules.toggleClock
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 import kotlin.math.min
 
 private enum class LiveSection { LIVE, LINEUP, STATS }
+
+/** Aplica una acción al partido; recibe el partido y la hora actual (ms). */
+private typealias Updater = ((LiveMatch, Long) -> LiveMatch) -> Unit
 
 private data class Action(
     val label: String,
@@ -65,44 +85,205 @@ private data class Action(
     val onClick: () -> Unit,
 )
 
+/** Pestaña "Partido": preparar el partido o llevarlo en vivo. */
 @Composable
-fun LiveMatchTab(
-    team: Team,
-    match: LiveMatch?,
-    onCreate: (String) -> Unit,
-    onUpdate: ((LiveMatch) -> LiveMatch) -> Unit,
-    onFinish: (String) -> Unit,
-    onReset: () -> Unit,
-) {
-    if (match == null) {
-        NewMatchCard(onCreate)
-    } else {
-        LiveMatchContent(team, match, onUpdate, onFinish, onReset)
+fun LiveMatchTab(team: Team, vm: MatchViewModel) {
+    val match = vm.match
+    when {
+        vm.loading -> Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Slate950)
+        }
+        match == null -> NewMatchCard(team, vm)
+        else -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (match.opponent.isRegistered) SharedMatchBanner(match.opponent.name, createdByRival = vm.joined != null)
+            LiveMatchContent(team, match, vm.now, vm::update, vm::finish, vm::reset)
+        }
     }
 }
 
+/** Aviso de que el partido lo registran los dos equipos de Janua a la vez. */
 @Composable
-private fun NewMatchCard(onCreate: (String) -> Unit) {
-    var opponent by remember { mutableStateOf("") }
+private fun SharedMatchBanner(rivalName: String, createdByRival: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().clip(R16).background(Slate950).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PulsingDot(Lime300, 8.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Txt(
+                if (createdByRival) "$rivalName creó este partido" else "Partido compartido con $rivalName",
+                size = 13.sp, weight = FontWeight.Black, color = White, maxLines = 1,
+            )
+            Txt(
+                "Los dos equipos pueden registrar goles, puntos e incidencias, y cada uno lo ve al instante.",
+                size = 12.sp, color = Slate400, lineHeight = 16.sp,
+            )
+        }
+    }
+}
+
+private enum class OpponentMode { FREE, JANUA }
+
+/**
+ * Preparar partido: el rival puede ser un nombre libre o un equipo registrado en Janua
+ * (cualquier entrenador). En fútbol también se elige la duración de cada tiempo.
+ */
+@Composable
+private fun NewMatchCard(team: Team, vm: MatchViewModel) {
+    val football = team.sport == Sport.FUTBOL
+    var mode by remember { mutableStateOf(OpponentMode.FREE) }
+    var freeName by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<PublicTeam?>(null) }
+    var minutes by remember { mutableIntStateOf(DEFAULT_PERIOD_MINUTES) }
+
+    LaunchedEffect(mode, team.id) { if (mode == OpponentMode.JANUA) vm.loadOpponents(team) }
+
     Column(Modifier.fillMaxWidth().clip(R24).background(Slate950).padding(24.dp)) {
         Box(Modifier.size(56.dp).clip(R16).background(Rose500), contentAlignment = Alignment.Center) {
-            Icon(Ic.ball, null, Modifier.size(28.dp), tint = White)
+            Icon(sportIcon(team.sport), null, Modifier.size(28.dp), tint = White)
         }
         Spacer(Modifier.height(20.dp))
         Txt("Nuevo partido en vivo", size = 24.sp, weight = FontWeight.Black, color = White)
         Txt(
-            "Inicia un marcador, controla el cronómetro y registra cada acción del partido.",
-            Modifier.padding(top = 8.dp, bottom = 24.dp),
+            "Elige el rival, controla el cronómetro y registra cada acción del partido.",
+            Modifier.padding(top = 8.dp, bottom = 20.dp),
             size = 14.sp, color = Slate400, lineHeight = 21.sp,
         )
-        Field("Equipo rival", opponent, { opponent = it }, placeholder = "Nombre del rival", dark = true)
+
+        Txt("RIVAL", Modifier.padding(bottom = 8.dp), size = 12.sp, weight = FontWeight.Bold, color = Slate400, letterSpacing = 1.sp)
+        Segmented(
+            options = listOf(OpponentMode.FREE to "Cualquier equipo", OpponentMode.JANUA to "Equipo de Janua"),
+            selected = mode,
+            onSelect = { mode = it },
+            bg = White10,
+            size = 12.sp,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        when (mode) {
+            OpponentMode.FREE -> Field("Nombre del rival", freeName, { freeName = it }, placeholder = "Ej. Deportivo Sur", dark = true)
+            OpponentMode.JANUA -> {
+                val sportName = team.sport.label.lowercase()
+                Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    val enabled = vm.opponents.isNotEmpty()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(R12)
+                            .background(White10)
+                            .clickable(enabled = enabled) { expanded = true }
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val chosen = selected
+                        if (chosen != null) {
+                            TeamBadge(chosen.sport, chosen.logo, dark = true, size = 36.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Txt(chosen.name, size = 14.sp, weight = FontWeight.Black, color = White, maxLines = 1)
+                                Txt(
+                                    "${chosen.category} · ${chosen.ownerName.ifBlank { "Entrenador" }}",
+                                    size = 12.sp, color = Slate400, maxLines = 1,
+                                )
+                            }
+                        } else {
+                            Txt(
+                                when {
+                                    vm.opponentsLoading -> "Cargando equipos…"
+                                    vm.opponentsError != null -> vm.opponentsError.orEmpty()
+                                    vm.opponents.isEmpty() -> "Aún no hay otros equipos de $sportName en Janua"
+                                    else -> "Seleccionar equipo (${vm.opponents.size})"
+                                },
+                                Modifier.weight(1f),
+                                size = 14.sp,
+                                color = if (vm.opponentsError != null) Rose400 else if (enabled) White else Slate400,
+                            )
+                        }
+                        if (vm.opponentsLoading) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = Slate400, strokeWidth = 2.dp)
+                        } else if (enabled) {
+                            Icon(Ic.chevronDown, "Abrir lista", Modifier.size(20.dp), tint = Slate400)
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
+                        modifier = Modifier.heightIn(max = 360.dp),
+                    ) {
+                        vm.opponents.forEach { candidate ->
+                            DropdownMenuItem(
+                                leadingIcon = { TeamBadge(candidate.sport, candidate.logo, size = 32.dp) },
+                                text = {
+                                    Column {
+                                        Txt(candidate.name, size = 14.sp, weight = FontWeight.Bold, maxLines = 1)
+                                        Txt(
+                                            "${candidate.category} · ${candidate.ownerName.ifBlank { "Entrenador" }}",
+                                            size = 12.sp, color = Slate600, maxLines = 1,
+                                        )
+                                    }
+                                },
+                                trailingIcon = if (selected?.key == candidate.key) {
+                                    { Icon(Ic.check, "Seleccionado", Modifier.size(18.dp)) }
+                                } else null,
+                                onClick = { selected = candidate; expanded = false },
+                            )
+                        }
+                    }
+                }
+                if (vm.opponentsError != null || (!vm.opponentsLoading && vm.opponents.isEmpty())) {
+                    Txt(
+                        "Actualizar lista",
+                        Modifier.clickable { vm.loadOpponents(team, force = true) }.padding(vertical = 6.dp),
+                        size = 13.sp, weight = FontWeight.Bold, color = team.sport.accent,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        if (football) {
+            Txt("DURACIÓN DE CADA TIEMPO", Modifier.padding(bottom = 8.dp), size = 12.sp, weight = FontWeight.Bold, color = Slate400, letterSpacing = 1.sp)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PERIOD_MINUTE_OPTIONS.forEach { option ->
+                    val active = option == minutes
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(R8)
+                            .background(if (active) team.sport.accent else White10)
+                            .clickable { minutes = option }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Txt("$option", size = 13.sp, weight = FontWeight.Black, color = if (active) Slate950 else White)
+                    }
+                }
+            }
+            Txt(
+                "2 tiempos de $minutes minutos. El reloj se detiene solo al cumplirse cada tiempo.",
+                Modifier.padding(bottom = 20.dp), size = 12.sp, color = Slate400, lineHeight = 17.sp,
+            )
+        }
+
+        val opponent = when (mode) {
+            OpponentMode.FREE -> freeName.trim().takeIf { it.isNotEmpty() }?.let { Opponent(it) }
+            OpponentMode.JANUA -> selected?.let { Opponent(it.name, it.key, it.logo) }
+        }
         AppButton(
             "Preparar partido",
-            onClick = { onCreate(opponent.trim()) },
+            onClick = { opponent?.let { vm.create(it, minutes) } },
             modifier = Modifier.fillMaxWidth(),
             bg = Rose500,
-            enabled = opponent.isNotBlank(),
+            enabled = opponent != null,
         )
+        if (mode == OpponentMode.JANUA) {
+            Txt(
+                "Al terminar, el resultado también aparecerá en el historial del equipo rival.",
+                Modifier.padding(top = 12.dp), size = 12.sp, color = Slate400, lineHeight = 17.sp,
+            )
+        }
     }
 }
 
@@ -110,7 +291,8 @@ private fun NewMatchCard(onCreate: (String) -> Unit) {
 private fun LiveMatchContent(
     team: Team,
     match: LiveMatch,
-    onUpdate: ((LiveMatch) -> LiveMatch) -> Unit,
+    now: Long,
+    onUpdate: Updater,
     onFinish: (String) -> Unit,
     onReset: () -> Unit,
 ) {
@@ -134,14 +316,15 @@ private fun LiveMatchContent(
         Scoreboard(
             team = team,
             match = match,
+            now = now,
             ourSets = ourSets,
             theirSets = theirSets,
             onToggle = {
-                onUpdate { it.copy(status = if (it.status == MatchStatus.LIVE) MatchStatus.PAUSED else MatchStatus.LIVE) }
+                onUpdate { m, t -> m.toggleClock(t) }
             },
             onFinish = { showFinish = true },
-            onSecondHalf = { onUpdate { it.copy(period = 2, status = MatchStatus.PAUSED) } },
-            onUndo = { onUpdate { it.undoLast(team.players) } },
+            onSecondHalf = { onUpdate { m, t -> m.startSecondHalf(t) } },
+            onUndo = { onUpdate { m, _ -> m.undoLast(team.players) } },
         )
 
         Segmented(
@@ -187,7 +370,7 @@ private fun LiveMatchContent(
                 Timeline(team, match)
             }
             LiveSection.LINEUP -> LineupSection(team, match, lineupPlayers, benchPlayers) { id ->
-                onUpdate { it.toggleLineup(id) }
+                onUpdate { m, _ -> m.toggleLineup(id) }
             }
             LiveSection.STATS -> MatchStatsSection(team, match)
         }
@@ -205,8 +388,9 @@ private fun LiveMatchContent(
             benchPlayers = benchPlayers,
             regularSubs = regularSubs,
             subLimit = subLimit,
+            now = now,
             onConfirm = { outgoing, incoming, libero ->
-                onUpdate { it.substitute(outgoing, incoming, libero) }
+                onUpdate { m, t -> m.substitute(outgoing, incoming, libero, t) }
                 player = incoming.name
                 showSubstitution = false
             },
@@ -230,14 +414,14 @@ private fun LiveMatchContent(
 private fun footballActions(
     regularSubs: Int,
     player: String?,
-    onUpdate: ((LiveMatch) -> LiveMatch) -> Unit,
+    onUpdate: Updater,
     openSubstitution: () -> Unit,
 ): List<Action> {
     fun event(kind: String, side: Side = Side.OURS, withPlayer: Boolean = true): () -> Unit =
-        { onUpdate { it.addEvent(kind, side, if (withPlayer) player else null) } }
+        { onUpdate { m, t -> m.addEvent(kind, side, if (withPlayer) player else null, now = t) } }
     return listOf(
-        Action("Gol de mi equipo", Lime300) { onUpdate { it.footballGoal(Side.OURS, player) } },
-        Action("Gol del rival", Slate200) { onUpdate { it.footballGoal(Side.THEIRS, null) } },
+        Action("Gol de mi equipo", Lime300) { onUpdate { m, t -> m.footballGoal(Side.OURS, player, t) } },
+        Action("Gol del rival", Slate200) { onUpdate { m, t -> m.footballGoal(Side.THEIRS, null, t) } },
         Action("Tarjeta amarilla", Amber300, onClick = event("Tarjeta amarilla")),
         Action("Tarjeta roja", Rose500, White, onClick = event("Tarjeta roja")),
         Action("Asistencia", Sky200, onClick = event("Asistencia")),
@@ -256,12 +440,12 @@ private fun footballActions(
 private fun volleyActions(
     regularSubs: Int,
     player: String?,
-    onUpdate: ((LiveMatch) -> LiveMatch) -> Unit,
+    onUpdate: Updater,
     openSubstitution: () -> Unit,
 ): List<Action> {
-    fun point(side: Side, kind: String): () -> Unit = { onUpdate { it.volleyballPoint(side, kind, player) } }
+    fun point(side: Side, kind: String): () -> Unit = { onUpdate { m, t -> m.volleyballPoint(side, kind, player, t) } }
     fun event(kind: String, withPlayer: Boolean = true): () -> Unit =
-        { onUpdate { it.addEvent(kind, Side.OURS, if (withPlayer) player else null) } }
+        { onUpdate { m, t -> m.addEvent(kind, Side.OURS, if (withPlayer) player else null, now = t) } }
     return listOf(
         Action("+ Punto", Orange300, onClick = point(Side.OURS, "Punto")),
         Action("+ Punto rival", Slate200, onClick = point(Side.THEIRS, "Punto rival")),
@@ -277,7 +461,7 @@ private fun volleyActions(
         Action("Cambio ($regularSubs/6 set)", White, border = Slate200, onClick = openSubstitution),
         Action("Sanción", Amber100, onClick = event("Sanción")),
         Action("Punto corregido", White, border = Slate200) {
-            onUpdate { it.copy(ours = maxOf(0, it.ours - 1)) }
+            onUpdate { m, _ -> m.copy(ours = maxOf(0, m.ours - 1)) }
         },
     )
 }
@@ -288,6 +472,7 @@ private fun volleyActions(
 private fun Scoreboard(
     team: Team,
     match: LiveMatch,
+    now: Long,
     ourSets: Int,
     theirSets: Int,
     onToggle: () -> Unit,
@@ -296,7 +481,8 @@ private fun Scoreboard(
     onUndo: () -> Unit,
 ) {
     val football = team.sport == Sport.FUTBOL
-    val isLive = match.status == MatchStatus.LIVE
+    val isLive = match.isRunning()
+    val seconds = match.displaySeconds(now)
     val statusLabel = when (match.status) {
         MatchStatus.LIVE -> "En vivo"
         MatchStatus.ENDED -> "Finalizado"
@@ -315,9 +501,9 @@ private fun Scoreboard(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Txt(formatClock(match.elapsed), size = 18.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
+                Txt(formatClock(seconds), size = 18.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
                 Txt(
-                    if (football) "${match.period}.º tiempo" else "Set ${min(match.sets.size + 1, 5)}",
+                    if (football) "${match.period}.º tiempo · ${match.periodMinutes} min" else "Set ${min(match.sets.size + 1, 5)}",
                     size = 12.sp, weight = FontWeight.Bold, color = Slate500,
                 )
             }
@@ -333,9 +519,10 @@ private fun Scoreboard(
                 Txt("${match.ours} - ${match.theirs}", size = 48.sp, weight = FontWeight.Black, color = White)
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(White10), contentAlignment = Alignment.Center) {
-                        Txt(match.opponent.take(2).uppercase(), size = 14.sp, weight = FontWeight.Black, color = White)
+                        if (match.opponent.logo != null) TeamBadge(team.sport, match.opponent.logo, dark = true)
+                        else Txt(match.opponent.name.take(2).uppercase(), size = 14.sp, weight = FontWeight.Black, color = White)
                     }
-                    Txt(match.opponent, Modifier.padding(top = 8.dp), size = 12.sp, weight = FontWeight.Bold, color = White, maxLines = 1)
+                    Txt(match.opponent.name, Modifier.padding(top = 8.dp), size = 12.sp, weight = FontWeight.Bold, color = White, maxLines = 1)
                 }
             }
         } else {
@@ -376,17 +563,36 @@ private fun Scoreboard(
                         Txt("SETS", size = 12.sp, color = Slate500)
                         Txt("$ourSets - $theirSets", Modifier.padding(top = 4.dp), size = 20.sp, weight = FontWeight.Black, color = White)
                     }
-                    ScoreColumn(match.opponent, match.theirs, Modifier.weight(1f))
+                    ScoreColumn(match.opponent.name, match.theirs, Modifier.weight(1f))
                 }
             }
         }
 
         HorizontalDivider(color = White10)
+        // Aviso cuando el reloj se detuvo solo al cumplirse el tiempo.
+        if (football && match.periodEnded && match.status != MatchStatus.ENDED) {
+            Row(
+                Modifier.fillMaxWidth().background(Amber300).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Txt(
+                    if (match.period == 1) "Fin del 1.er tiempo · el reloj se detuvo en ${formatClock(seconds)}"
+                    else "Tiempo reglamentario cumplido · termina el partido",
+                    size = 13.sp, weight = FontWeight.Black, color = Slate950,
+                )
+            }
+        }
         if (match.status != MatchStatus.ENDED) {
+            val halfDone = football && match.periodEnded && match.period == 1
+            val regulationDone = match.regulationFinished(now)
             val buttons = buildList {
-                add(Action(if (isLive) "Pausar" else if (match.elapsed > 0) "Reanudar" else "Iniciar", White, Slate950, onClick = onToggle))
+                when {
+                    halfDone -> add(Action("Comenzar 2.º tiempo", White, Slate950, onClick = onSecondHalf))
+                    regulationDone -> Unit
+                    else -> add(Action(if (isLive) "Pausar" else if (match.elapsedBase > 0) "Reanudar" else "Iniciar", White, Slate950, onClick = onToggle))
+                }
                 add(Action("Terminar partido", Rose500, White, onClick = onFinish))
-                if (football && match.period == 1) add(Action("Comenzar 2.º tiempo", White10, White, onClick = onSecondHalf))
+                if (football && match.period == 1 && !halfDone) add(Action("Comenzar 2.º tiempo", White10, White, onClick = onSecondHalf))
                 add(Action("Deshacer última acción", White10, White, onClick = onUndo))
             }
             Grid(buttons, columns = 2, modifier = Modifier.padding(12.dp)) { b ->
@@ -438,7 +644,7 @@ private fun Timeline(team: Team, match: LiveMatch) {
                         }
                     }
                     Txt(
-                        if (event.team == Side.OURS) team.name else match.opponent,
+                        if (event.team == Side.OURS) team.name else match.opponent.name,
                         Modifier.widthIn(max = 110.dp).padding(start = 8.dp),
                         size = 12.sp, color = Slate400, maxLines = 1,
                     )
@@ -638,6 +844,7 @@ private fun SubstitutionSheet(
     benchPlayers: List<Player>,
     regularSubs: Int,
     subLimit: Int,
+    now: Long,
     onConfirm: (Player, Player, Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -694,7 +901,7 @@ private fun SubstitutionSheet(
                         Modifier.padding(top = 4.dp), size = 20.sp, weight = FontWeight.Black, color = White,
                     )
                 }
-                Txt(formatClock(match.elapsed), size = 14.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
+                Txt(formatClock(match.displaySeconds(now)), size = 14.sp, weight = FontWeight.Black, color = White, family = FontFamily.Monospace)
             }
         } else {
             Txt(

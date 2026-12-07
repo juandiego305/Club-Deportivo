@@ -1,8 +1,9 @@
-package com.juandiego.tactica.ui.screens
+package com.juandiego.tactica.ui.team
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -32,20 +34,34 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.juandiego.tactica.data.AppTab
-import com.juandiego.tactica.data.MatchStatus
-import com.juandiego.tactica.data.PaymentStatus
-import com.juandiego.tactica.data.Team
-import com.juandiego.tactica.data.User
-import com.juandiego.tactica.data.firstName
-import com.juandiego.tactica.data.paymentStatus
-import com.juandiego.tactica.ui.AppViewModel
+import com.juandiego.tactica.domain.model.MatchStatus
+import com.juandiego.tactica.domain.model.PaymentStatus
+import com.juandiego.tactica.domain.model.Team
+import com.juandiego.tactica.domain.model.User
+import com.juandiego.tactica.domain.model.firstName
+
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.juandiego.tactica.domain.rules.paymentStatus
+import com.juandiego.tactica.ui.match.LiveMatchTab
+import com.juandiego.tactica.ui.match.MatchViewModel
 import com.juandiego.tactica.ui.components.*
 import com.juandiego.tactica.ui.theme.*
 
-private enum class TeamModal { EVENT, EDIT_EVENT, PLAYER, EDIT_PLAYER, EDIT_TEAM, PAYMENT }
+/** Pestañas de la barra inferior dentro de un equipo. */
+enum class AppTab(val label: String) {
+    INICIO("Inicio"),
+    PARTIDO("Partido"),
+    AGENDA("Agenda"),
+    EQUIPO("Equipo"),
+    ESTADISTICAS("Estadísticas"),
+}
+
+private enum class TeamModal { EVENT, EDIT_EVENT, PLAYER, EDIT_PLAYER, EDIT_TEAM, PAYMENT, SHARE }
 
 private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.INICIO -> Ic.home
@@ -55,18 +71,42 @@ private fun AppTab.icon(): ImageVector = when (this) {
     AppTab.ESTADISTICAS -> Ic.chart
 }
 
+/** Pantalla de un equipo. Usa dos ViewModels: el del equipo y el del partido en vivo. */
 @Composable
-fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
+fun TeamScreen(
+    user: User,
+    onBack: () -> Unit,
+    vm: TeamViewModel = hiltViewModel(),
+    matchVm: MatchViewModel = hiltViewModel(),
+) {
+    val team = vm.team
+    if (vm.deleted) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    if (team == null) {
+        TeamPlaceholder(loading = vm.loading, onBack = onBack)
+        return
+    }
+
+    var tab by rememberSaveable { mutableStateOf(AppTab.INICIO) }
     var modal by remember { mutableStateOf<TeamModal?>(null) }
     var paymentPlayerId by remember { mutableStateOf<Long?>(null) }
     var editingId by remember { mutableStateOf<Long?>(null) }
-    val tab = vm.tab
     val accent = team.sport.accent
-    val live = vm.liveMatches[team.id]
-    val statuses = team.players.map { paymentStatus(it.payments) }
+    val live = matchVm.match
+    val statuses = team.players.map { it.paymentStatus() }
     val hasAlerts = statuses.any { it == PaymentStatus.VENCIDO || it == PaymentStatus.PROXIMO }
 
-    BackHandler { vm.backToClubs() }
+    // Al terminar un partido se abre su informe en Estadísticas.
+    LaunchedEffect(matchVm.justFinished) {
+        if (matchVm.justFinished) {
+            tab = AppTab.ESTADISTICAS
+            matchVm.consumeFinished()
+        }
+    }
+
+    BackHandler { onBack() }
 
     Scaffold(
         containerColor = Stone50,
@@ -76,7 +116,7 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                 accent = accent,
                 liveDot = live?.status == MatchStatus.LIVE,
                 paymentDot = hasAlerts && tab != AppTab.EQUIPO,
-                onSelect = { vm.tab = it },
+                onSelect = { tab = it },
             )
         },
     ) { padding ->
@@ -94,7 +134,7 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                             onDark = false,
                             size = 36.dp,
                             subtitle = "Volver a mis equipos",
-                            modifier = Modifier.weight(1f).clip(R12).clickable { vm.backToClubs() },
+                            modifier = Modifier.weight(1f).clip(R12).clickable { onBack() },
                         )
                         if (tab == AppTab.AGENDA || tab == AppTab.EQUIPO) {
                             CircleIconButton(
@@ -110,8 +150,24 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                         Column(Modifier.weight(1f)) {
                             Txt(team.name, size = 16.sp, weight = FontWeight.Black, maxLines = 1)
                             Txt("${team.sport.label} · ${team.category}", size = 12.sp, color = Slate500, maxLines = 1)
+                            if (!vm.isOwner) {
+                                Txt("Compartido por ${team.ownerName.ifBlank { "otro entrenador" }}", size = 11.sp, weight = FontWeight.Bold, color = Sky800, maxLines = 1)
+                            }
+                        }
+                        if (vm.isOwner) {
+                            CircleIconButton(Ic.share, { modal = TeamModal.SHARE }, bg = Slate200, tint = Slate600, size = 34.dp, iconSize = 16.dp, contentDescription = "Compartir equipo")
+                            Spacer(Modifier.width(8.dp))
                         }
                         Chip("Editar", Slate200, Slate600, icon = Ic.edit, onClick = { modal = TeamModal.EDIT_TEAM })
+                    }
+                    vm.message?.let { msg ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 16.dp).clip(R12).background(Rose50).clickable { vm.clearMessage() }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Txt(msg, Modifier.weight(1f), size = 13.sp, weight = FontWeight.SemiBold, color = Rose700)
+                            Icon(Ic.close, "Cerrar", Modifier.size(16.dp), tint = Rose400)
+                        }
                     }
                 }
 
@@ -124,15 +180,8 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                         size = 24.sp, weight = FontWeight.Black,
                     )
                     when (tab) {
-                        AppTab.INICIO -> DashboardTab(team, live, onGo = { vm.tab = it })
-                        AppTab.PARTIDO -> LiveMatchTab(
-                            team = team,
-                            match = live,
-                            onCreate = vm::createMatch,
-                            onUpdate = vm::updateMatch,
-                            onFinish = vm::finishMatch,
-                            onReset = vm::resetMatch,
-                        )
+                        AppTab.INICIO -> DashboardTab(team, live, matchVm.now, vm.allMatches, onGo = { tab = it })
+                        AppTab.PARTIDO -> LiveMatchTab(team = team, vm = matchVm)
                         AppTab.AGENDA -> AgendaTab(
                             team, accent,
                             onAdd = { modal = TeamModal.EVENT },
@@ -148,7 +197,7 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                             onToggle = vm::toggleAvailable,
                             onDelete = vm::deletePlayer,
                         )
-                        AppTab.ESTADISTICAS -> StatsTab(team)
+                        AppTab.ESTADISTICAS -> StatsTab(vm.allMatches)
                     }
                 }
             }
@@ -221,10 +270,20 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                 modal = null
             },
             onClose = { modal = null },
-            onDelete = {
-                modal = null
-                vm.deleteTeam()
-            },
+            onDelete = if (vm.isOwner) {
+                {
+                    modal = null
+                    vm.delete()
+                }
+            } else null,
+        )
+        TeamModal.SHARE -> ShareSheet(
+            team = team,
+            busy = vm.shareBusy,
+            error = vm.message,
+            onAdd = vm::share,
+            onRemove = vm::removeMember,
+            onClose = { modal = null; vm.clearMessage() },
         )
         TeamModal.PAYMENT -> {
             val player = team.players.find { it.id == paymentPlayerId }
@@ -234,6 +293,8 @@ fun TeamScreen(vm: AppViewModel, user: User, team: Team) {
                     accent = accent,
                     onEnrollment = { vm.markEnrollment(player.id) },
                     onMonthly = { month -> vm.markMonthly(player.id, month) },
+                    onUndoEnrollment = { vm.unmarkEnrollment(player.id) },
+                    onUndoMonthly = { month -> vm.unmarkMonthly(player.id, month) },
                     onClose = { modal = null; paymentPlayerId = null },
                 )
             }
@@ -307,4 +368,27 @@ private fun BottomNav(
             }
         }
     }
+}
+
+/** Mientras carga el equipo, o si ya no existe / te quitaron el acceso. */
+@Composable
+private fun TeamPlaceholder(loading: Boolean, onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(Stone50).padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = Slate950)
+        } else {
+            Txt("Este equipo ya no está disponible", size = 18.sp, weight = FontWeight.Black, align = TextAlign.Center)
+            Txt(
+                "Puede que lo hayan eliminado o que ya no tengas acceso.",
+                Modifier.padding(top = 8.dp, bottom = 20.dp),
+                size = 14.sp, color = Slate500, align = TextAlign.Center,
+            )
+            AppButton("Volver a mis equipos", onBack)
+        }
+    }
+    BackHandler { onBack() }
 }
